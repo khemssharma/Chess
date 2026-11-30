@@ -29,9 +29,10 @@ const FREE_MODELS = [
   "openrouter/free",
 ];
 
-// Errors that mean "this model is unavailable, try the next one"
-const SKIP_MODEL_PATTERN =
-  /404|no endpoints found|no available|model_not_found|rate.?limit|overloaded|quota|context.?length|unavailable/i;
+// Errors that mean the request itself is wrong (missing/invalid API key) —
+// retrying the other models cannot help, so fail fast instead.
+const AUTH_ERROR_PATTERN =
+  /401|403|unauthorized|api.?key|authentication/i;
 
 async function callOpenRouter(
   messages: { role: string; content: string }[],
@@ -49,14 +50,16 @@ async function callOpenRouter(
 
       if (!res.ok) {
         const errText = await res.text();
-        // Skip to next model for known "not available" errors
-        if (res.status === 404 || res.status === 429 || res.status === 503 ||
-            SKIP_MODEL_PATTERN.test(errText)) {
-          lastError = new Error(`Model ${model} unavailable (${res.status}): ${errText.slice(0, 200)}`);
-          console.warn(`[AI] Skipping model ${model}:`, lastError.message);
-          continue;
+        // Auth errors are not per-model: fail fast instead of retrying
+        // every model with the same bad credentials.
+        if (res.status === 401 || res.status === 403) {
+          throw new Error(`OpenRouter ${res.status}: ${errText}`);
         }
-        throw new Error(`OpenRouter ${res.status}: ${errText}`);
+        // Any other HTTP error (5xx, 429, no endpoints, ...) is transient
+        // or specific to this model — try the next one.
+        lastError = new Error(`Model ${model} unavailable (${res.status}): ${errText.slice(0, 200)}`);
+        console.warn(`[AI] Skipping model ${model}:`, lastError.message);
+        continue;
       }
 
       const data = (await res.json()) as {
@@ -66,12 +69,12 @@ async function callOpenRouter(
 
       // OpenRouter can return 200 with an error body
       if (data.error?.message) {
-        if (SKIP_MODEL_PATTERN.test(data.error.message)) {
-          lastError = new Error(`Model ${model} error: ${data.error.message}`);
-          console.warn(`[AI] Skipping model ${model}:`, lastError.message);
-          continue;
+        if (AUTH_ERROR_PATTERN.test(data.error.message)) {
+          throw new Error(data.error.message);
         }
-        throw new Error(data.error.message);
+        lastError = new Error(`Model ${model} error: ${data.error.message}`);
+        console.warn(`[AI] Skipping model ${model}:`, lastError.message);
+        continue;
       }
 
       const content = data.choices?.[0]?.message?.content?.trim();
@@ -84,13 +87,14 @@ async function callOpenRouter(
       return content;
     } catch (err) {
       const msg = (err as Error).message ?? "";
-      if (SKIP_MODEL_PATTERN.test(msg)) {
-        lastError = err as Error;
-        console.warn(`[AI] Skipping model ${model}:`, msg);
-        continue;
+      // Auth errors fail fast; anything else (network blips, timeouts,
+      // 5xx responses) is transient for this model — try the next one.
+      if (AUTH_ERROR_PATTERN.test(msg)) {
+        throw err;
       }
-      // Unexpected error — re-throw immediately
-      throw err;
+      lastError = err as Error;
+      console.warn(`[AI] Skipping model ${model}:`, msg);
+      continue;
     }
   }
 
