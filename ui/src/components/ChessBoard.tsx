@@ -58,9 +58,28 @@ export const ChessBoard = ({
         return validMoves.some((m) => m.to === square);
     };
 
+    // ── Check highlight ──
+
+    // Square of the king in check, if the side to move is in check (#16).
+    const kingInCheckSquare: Square | null = (() => {
+        if (!chess.inCheck()) return null;
+
+        const turn = chess.turn();
+
+        for (const row of board) {
+            for (const square of row) {
+                if (square && square.type === "k" && square.color === turn) {
+                    return square.square;
+                }
+            }
+        }
+
+        return null;
+    })();
+
     // ── Shared move execution ─────────────────────────────────────────────────
 
-    const executeMove = (fromSq: Square, toSq: Square, promotion?: "q" | "r" | "b" | "n") => {
+    const executeMove = (fromSq: Square, toSq: Square, promotion?: "q" | "r" | "b" | "n") => {        
         socket.send(JSON.stringify({
             type: MOVE,
             payload: { move: { from: fromSq, to: toSq, ...(promotion ? { promotion } : {}) } }
@@ -192,6 +211,9 @@ export const ChessBoard = ({
                             }
                             if (isDragTarget && isValid) {
                                 bgColor = isLightSquare ? "bg-blue-300" : "bg-blue-500";
+                            }
+                            if (kingInCheckSquare === squareRepresentation) {
+                                bgColor = "bg-red-500";
                             }
 
                             const piece = square;
