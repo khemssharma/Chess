@@ -1,9 +1,15 @@
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
 export const Landing = () => {
     const navigate = useNavigate();
     const { user, logout } = useAuth();
+    const [hasCurrentGame, setHasCurrentGame] = useState(false);
+
+    useEffect(() => {
+        setHasCurrentGame(localStorage.getItem("chess_game_id") !== null);
+    }, []);
 
     return (
         <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900 text-white overflow-hidden">
@@ -111,6 +117,14 @@ export const Landing = () => {
                             </span>
                             <div className="absolute inset-0 bg-white opacity-0 group-hover:opacity-20 rounded-full transition-opacity"></div>
                         </button>
+                        {hasCurrentGame && (
+                            <button
+                                onClick={() => navigate("/game")}
+                                className="bg-white/10 backdrop-blur-sm border border-white/20 text-white px-8 py-4 rounded-full font-bold text-lg hover:bg-white/20 transition-all w-full sm:w-auto"
+                            >
+                                Resume Current Game
+                            </button>
+                        )}
 
                         {user ? (
                             <button
