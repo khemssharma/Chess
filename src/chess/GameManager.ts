@@ -76,9 +76,12 @@ export class GameManager {
   // Always fully local — no cross-instance concerns for vs-computer games.
   private computerGamesBySocket: Map<WebSocket, StockfishGame> = new Map();
 
-  // timeControl bucket -> the one player currently waiting in that bucket,
-  // *if* they're connected to this instance. The authoritative copy (which
-  // may belong to a waiter on a different instance) lives in Redis.
+  // Queue bucket -> the one player currently waiting in that bucket, *if*
+  // they're connected to this instance. The authoritative copy (which may
+  // belong to a waiter on a different instance) lives in Redis. Buckets are
+  // segmented by auth status (see handleInitGame), so a registered player
+  // only ever matches another registered player, and guests only match
+  // guests.
   private pendingUsers: Map<string, PendingPlayer> = new Map();
   private pendingKeyBySocket: Map<WebSocket, string> = new Map();
 
@@ -190,17 +193,17 @@ export class GameManager {
   }
 
   /** Track a pending-queue entry in both directions. */
-  private setPendingLocal(timeControlKey: string, pending: PendingPlayer) {
-    this.pendingUsers.set(timeControlKey, pending);
-    this.pendingKeyBySocket.set(pending.socket, timeControlKey);
+  private setPendingLocal(queueKey: string, pending: PendingPlayer) {
+    this.pendingUsers.set(queueKey, pending);
+    this.pendingKeyBySocket.set(pending.socket, queueKey);
   }
 
-  private clearPendingLocal(timeControlKey: string) {
-    const pending = this.pendingUsers.get(timeControlKey);
+  private clearPendingLocal(queueKey: string) {
+    const pending = this.pendingUsers.get(queueKey);
     if (pending) {
       this.pendingKeyBySocket.delete(pending.socket);
     }
-    this.pendingUsers.delete(timeControlKey);
+    this.pendingUsers.delete(queueKey);
   }
 
   /** Track a playerId <-> socket link in both directions (local instance only). */
@@ -364,31 +367,38 @@ export class GameManager {
 
     const timeControlKey = timeControl === null ? "unlimited" : timeControl.toString();
 
+    // Registered players must never be paired with anonymous players (#33):
+    // queue separately by auth status, so a registered player only matches
+    // another registered player, and guests only match guests. The segment
+    // flows into the Redis pending key too (`pending:<queueKey>`), so the
+    // split holds across instances.
+    const queueKey = `${dbUserId !== null ? "reg" : "anon"}:${timeControlKey}`;
+
     console.log(`Player (dbUserId=${dbUserId}) requesting game, timeControl:`, timeControl);
 
     let matchedPlayerId: string | null = null;
     let matchedDbUserId: number | null = null;
     let matchedLocalSocket: WebSocket | undefined;
 
-    const localPending = this.pendingUsers.get(timeControlKey);
+    const localPending = this.pendingUsers.get(queueKey);
     if (localPending && localPending.socket !== socket) {
       // Both players are on this instance — resolve without touching Redis.
-      this.clearPendingLocal(timeControlKey);
-      redisService.deletePendingPlayer(timeControlKey).catch(console.error);
+      this.clearPendingLocal(queueKey);
+      redisService.deletePendingPlayer(queueKey).catch(console.error);
       matchedPlayerId = localPending.playerId;
       matchedDbUserId = localPending.dbUserId;
       matchedLocalSocket = localPending.socket;
     } else {
       // Ask Redis — this is how we discover a player waiting on a *different*
       // instance. Atomic GETDEL: exactly one instance can win this match.
-      const redisPending = await redisService.consumePendingPlayer(timeControlKey);
+      const redisPending = await redisService.consumePendingPlayer(queueKey);
       if (redisPending && redisPending.playerId !== this.socketToPlayerId.get(socket)) {
         matchedPlayerId = redisPending.playerId;
         matchedDbUserId = redisPending.dbUserId;
         matchedLocalSocket = this.playerSockets.get(redisPending.playerId); // defined only if they're ALSO local to this instance
       } else if (redisPending) {
         // We consumed our own pending entry — put it back, it wasn't a real match.
-        await redisService.setPendingPlayer(timeControlKey, redisPending);
+        await redisService.setPendingPlayer(queueKey, redisPending);
       }
     }
 
@@ -425,10 +435,10 @@ export class GameManager {
       }
 
       const playerId = message.payload?.playerId || this.generateId();
-      this.setPendingLocal(timeControlKey, { socket, timeControl, playerId, dbUserId });
+      this.setPendingLocal(queueKey, { socket, timeControl, playerId, dbUserId });
       this.linkPlayerSocket(playerId, socket);
 
-      await redisService.setPendingPlayer(timeControlKey, {
+      await redisService.setPendingPlayer(queueKey, {
         playerId,
         dbUserId,
         timeControl,
