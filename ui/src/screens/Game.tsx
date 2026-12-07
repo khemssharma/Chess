@@ -154,6 +154,11 @@ export const Game = () => {
                     setReconnecting(false);
                     break;
 
+                case "WAITING_REPLACED":
+                    // This tab's search was replaced by another tab of the same player.
+                    setSearching(false);
+                    break;
+
                 case "WAITING_FOR_OPPONENT":
                     setReconnecting(true);
                     setStarted(false);
