@@ -345,7 +345,7 @@ export const GameReplay = () => {
                   </div>
 
                   {/* Squares */}
-                  <div className="flex-1 aspect-square">
+                  <div className="flex-1 aspect-square" style={{ maxWidth: "min(100%, max(12rem, calc(100vh - 16rem)))" }}>
                     {displayBoard.map((row, i) => (
                       <div key={i} className="flex w-full" style={{ height: `${100/8}%` }}>
                         {row.map((sq, j) => {
