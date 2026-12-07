@@ -394,12 +394,7 @@ export class Game {
     const stayingPlayerId = isPlayer1 ? this.player2Id : this.player1Id;
     const winnerColor = isPlayer1 ? "black" : "white";
 
-    // Pause the game clock so time doesn't drain while opponent is gone
-    if (this.timeUpdateInterval) {
-      clearInterval(this.timeUpdateInterval);
-      this.timeUpdateInterval = null;
-    }
-
+    // The game clocks keep running while the opponent is away
     let secondsLeft = RECONNECT_TIMEOUT_SECONDS;
 
     const sendCountdown = () => {
@@ -428,8 +423,8 @@ export class Game {
    * Called by GameManager when the disconnected player successfully
    * reconnects — anywhere. Since players are identified by playerId (not a
    * live socket reference this class holds), there's nothing to "swap" here
-   * beyond clearing timers and resuming the clock; delivery already resolves
-   * to wherever the reconnected socket actually is.
+   * beyond clearing the forfeit timers; delivery already resolves to wherever
+   * the reconnected socket actually is.
    */
   opponentReconnected(reconnectedPlayerId: string) {
     this.clearDisconnectTimers();
@@ -442,12 +437,6 @@ export class Game {
       type: OPPONENT_RECONNECTED,
       payload: { message: "Opponent reconnected. Game resumes!" },
     });
-
-    // Resume clock
-    if (this.timeControl !== null) {
-      this.lastMoveTime = Date.now();
-      this.startTimeTracking();
-    }
   }
 
   private clearDisconnectTimers() {
