@@ -380,8 +380,16 @@ export class GameManager {
     let matchedDbUserId: number | null = null;
     let matchedLocalSocket: WebSocket | undefined;
 
+    // A player must never be matched against themselves: the same registered
+    // account on a second connection, or the same client playerId (e.g. a
+    // guest's second tab). Only a different player can be a match.
+    const isSelf = (pending: { playerId: string; dbUserId: number | null }) =>
+      pending.playerId === message.payload?.playerId ||
+      pending.playerId === this.socketToPlayerId.get(socket) ||
+      (dbUserId !== null && pending.dbUserId === dbUserId);
+
     const localPending = this.pendingUsers.get(queueKey);
-    if (localPending && localPending.socket !== socket) {
+    if (localPending && !isSelf(localPending)) {
       // Both players are on this instance — resolve without touching Redis.
       this.clearPendingLocal(queueKey);
       redisService.deletePendingPlayer(queueKey).catch(console.error);
@@ -392,7 +400,7 @@ export class GameManager {
       // Ask Redis — this is how we discover a player waiting on a *different*
       // instance. Atomic GETDEL: exactly one instance can win this match.
       const redisPending = await redisService.consumePendingPlayer(queueKey);
-      if (redisPending && redisPending.playerId !== this.socketToPlayerId.get(socket)) {
+      if (redisPending && !isSelf(redisPending)) {
         matchedPlayerId = redisPending.playerId;
         matchedDbUserId = redisPending.dbUserId;
         matchedLocalSocket = this.playerSockets.get(redisPending.playerId); // defined only if they're ALSO local to this instance
@@ -432,6 +440,20 @@ export class GameManager {
       if (existingKey) {
         this.clearPendingLocal(existingKey);
         await redisService.deletePendingPlayer(existingKey);
+      }
+
+      // This player's own older waiting connection (if any) is replaced by this one.
+      // Tell that tab it is no longer searching, so it does not keep showing WAITING.
+      if (localPending) {
+        this.clearPendingLocal(queueKey);
+        if (localPending.socket.readyState === WebSocket.OPEN) {
+          localPending.socket.send(
+            JSON.stringify({
+              type: "WAITING_REPLACED",
+              payload: { message: "Search moved to another tab or window." },
+            })
+          );
+        }
       }
 
       const playerId = message.payload?.playerId || this.generateId();
