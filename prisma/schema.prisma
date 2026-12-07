@@ -65,6 +65,10 @@ model Game {
   whiteRatingAfter  Float?
   blackRatingBefore Float?
   blackRatingAfter  Float?
+
+  // Persisted Stockfish post-game analysis
+  analysis   Json?
+  analyzedAt DateTime?
 }
 
 // A tactics puzzle. Its rating moves via Glicko-2 as players attempt it,

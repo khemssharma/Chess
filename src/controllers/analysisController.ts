@@ -3,14 +3,14 @@ import { AuthenticatedRequest } from "../utils/types.js";
 import { gameHistoryService } from "../services/gameHistoryService.js";
 import { analyzeGame } from "../services/analysisService.js";
 
-// In-memory cache so we don't re-analyze the same game twice
+// In-memory cache on top of DB persistence to avoid repeated reads
 const analysisCache = new Map<string, object>();
 
 class AnalysisController {
   /**
    * POST /api/games/:gameId/analyze
-   * Runs Stockfish analysis on every move and returns classifications + comments.
-   * Results are cached in memory for the lifetime of the server process.
+   * Returns persisted Stockfish analysis if already saved in DB; otherwise runs
+   * analysis on every move, saves it to DB, and returns classifications + comments.
    */
   static analyze = async (req: AuthenticatedRequest, res: Response) => {
     try {
@@ -30,9 +30,15 @@ class AnalysisController {
         return res.status(403).json({ message: "Access denied" });
       }
 
-      // Return cached result if available
+      // Return cached or persisted DB analysis if available
       if (analysisCache.has(gameId)) {
         return res.json({ analysis: analysisCache.get(gameId), cached: true });
+      }
+
+      if (game.analysis) {
+        const persisted = game.analysis as object;
+        analysisCache.set(gameId, persisted);
+        return res.json({ analysis: persisted, cached: true });
       }
 
       const moves = game.moveHistory as { from: string; to: string; promotion?: string }[];
@@ -43,8 +49,9 @@ class AnalysisController {
       console.log(`Starting analysis of game ${gameId} (${moves.length} moves)...`);
       const analysis = await analyzeGame(moves);
 
+      await gameHistoryService.saveGameAnalysis(gameId, analysis);
       analysisCache.set(gameId, analysis);
-      console.log(`Analysis of game ${gameId} complete.`);
+      console.log(`Analysis of game ${gameId} complete and saved to DB.`);
 
       res.json({ analysis });
     } catch (error) {
