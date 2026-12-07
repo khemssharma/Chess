@@ -74,7 +74,12 @@ export const GameReplay = () => {
   useEffect(() => {
     if (!gameId) return;
     GameService.getGameById(gameId)
-      .then(data => setGame(data))
+      .then(data => {
+        setGame(data);
+        if (data.analysis) {
+          setAnalysis(data.analysis);
+        }
+      })
       .catch((err) => setError(err.message || "Failed to load game"))
       .finally(() => setLoading(false));
   }, [gameId]);

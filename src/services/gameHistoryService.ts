@@ -91,6 +91,16 @@ class GameHistoryService {
   /**
    * Fetch a single game by ID with full move history for replay.
    */
+  async saveGameAnalysis(gameId: string, analysis: object): Promise<void> {
+    await prisma.game.update({
+      where: { id: gameId },
+      data: {
+        analysis: analysis as any,
+        analyzedAt: new Date(),
+      },
+    });
+  }
+
   async getGameById(gameId: string) {
     return prisma.game.findUnique({
       where: { id: gameId },

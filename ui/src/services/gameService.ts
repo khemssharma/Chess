@@ -23,6 +23,8 @@ export interface Move {
 
 export interface FullGame extends GameRecord {
   moveHistory: Move[];
+  analysis?: GameAnalysis | null;
+  analyzedAt?: string | null;
 }
 
 export interface MoveAnalysis {
